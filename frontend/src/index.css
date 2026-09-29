@@ -1,0 +1,14 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'Segoe UI', system-ui, Roboto, Helvetica, Arial, sans-serif;
+  color: #111827;
+  background-color: #f8fafc;
+}
+
+#root {
+  min-height: 100vh;
+}
