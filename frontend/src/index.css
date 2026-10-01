@@ -1,14 +1,110 @@
-* {
-  box-sizing: border-box;
-}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body, #root { height: 100%; min-height: 100vh; }
 
 body {
-  margin: 0;
-  font-family: 'Segoe UI', system-ui, Roboto, Helvetica, Arial, sans-serif;
-  color: #111827;
-  background-color: #f8fafc;
+  font-family: 'Inter', system-ui, sans-serif;
+  background: #0a0a0f;
+  color: #e2e8f0;
+  overflow-x: hidden;
 }
 
-#root {
-  min-height: 100vh;
+/* ── Animated gradient background ── */
+.animated-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: linear-gradient(135deg, #0a0a0f 0%, #0d1117 25%, #0a0f1e 50%, #0d1117 75%, #0a0a0f 100%);
+  background-size: 400% 400%;
+  animation: gradient-xy 20s ease infinite;
+}
+
+.animated-bg::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 20% 20%, rgba(14,165,233,0.15) 0%, transparent 60%),
+    radial-gradient(ellipse at 80% 80%, rgba(217,70,239,0.10) 0%, transparent 60%),
+    radial-gradient(ellipse at 50% 50%, rgba(99,102,241,0.08) 0%, transparent 70%);
+  animation: pulse-bg 8s ease-in-out infinite alternate;
+}
+
+@keyframes gradient-xy {
+  0%,100% { background-position: 0% 0%; }
+  25%      { background-position: 100% 0%; }
+  50%      { background-position: 100% 100%; }
+  75%      { background-position: 0% 100%; }
+}
+@keyframes pulse-bg {
+  0%   { opacity: 0.6; transform: scale(1); }
+  100% { opacity: 1;   transform: scale(1.05); }
+}
+
+/* ── Glassmorphism ── */
+.glass {
+  background: rgba(255,255,255,0.03);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255,255,255,0.08);
+}
+.glass-strong {
+  background: rgba(255,255,255,0.06);
+  backdrop-filter: blur(30px);
+  -webkit-backdrop-filter: blur(30px);
+  border: 1px solid rgba(255,255,255,0.12);
+}
+
+/* ── Glow effects ── */
+.glow-blue   { box-shadow: 0 0 20px rgba(14,165,233,0.3), 0 0 40px rgba(14,165,233,0.1); }
+.glow-purple { box-shadow: 0 0 20px rgba(217,70,239,0.3), 0 0 40px rgba(217,70,239,0.1); }
+
+/* ── Gradient text ── */
+.gradient-text {
+  background: linear-gradient(135deg, #0ea5e9, #d946ef, #6366f1);
+  background-size: 200% 200%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: gradient-xy 5s ease infinite;
+}
+
+/* ── Shimmer ── */
+.shimmer {
+  background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0.03) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar       { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: rgba(255,255,255,0.02); }
+::-webkit-scrollbar-thumb { background: rgba(14,165,233,0.4); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(14,165,233,0.7); }
+
+/* ── Safe exam mode ── */
+.safe-exam-mode *       { user-select: none; -webkit-user-select: none; }
+.safe-exam-mode input,
+.safe-exam-mode textarea { user-select: text; -webkit-user-select: text; }
+
+/* ── Neon border animation ── */
+@keyframes neon-border {
+  0%,100% { border-color: rgba(14,165,233,0.5); box-shadow: 0 0 10px rgba(14,165,233,0.3); }
+  50%     { border-color: rgba(217,70,239,0.5);  box-shadow: 0 0 20px rgba(217,70,239,0.4); }
+}
+.neon-border { animation: neon-border 3s ease-in-out infinite; }
+
+/* ── Progress bar ── */
+.progress-bar {
+  height: 4px;
+  background: linear-gradient(90deg, #0ea5e9, #d946ef, #6366f1);
+  background-size: 200% 100%;
+  animation: shimmer 2s linear infinite;
+  border-radius: 2px;
 }
