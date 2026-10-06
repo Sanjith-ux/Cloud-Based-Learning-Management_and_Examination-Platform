@@ -4,12 +4,20 @@ const path = require('path');
 const pool = require('../config/database');
 
 async function initDb() {
-  const sql = fs.readFileSync(
-    path.join(__dirname, '../../../database/001_create_users.sql'),
-    'utf8'
-  );
-  await pool.query(sql);
-  console.log('Users table is ready');
+  const migrations = [
+    '001_create_users.sql',
+    '002_create_courses_and_enrollments.sql',
+  ];
+
+  for (const migration of migrations) {
+    const sql = fs.readFileSync(
+      path.join(__dirname, '../../../database', migration),
+      'utf8'
+    );
+    await pool.query(sql);
+  }
+
+  console.log('Database tables are ready');
 }
 
 if (require.main === module) {

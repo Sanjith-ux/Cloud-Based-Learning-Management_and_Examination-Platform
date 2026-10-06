@@ -11,8 +11,8 @@ const demoUsers = [
 ];
 
 async function seed() {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('Refusing to seed demo users in production');
+  if (process.env.NODE_ENV !== 'development') {
+    throw new Error('Refusing to seed demo users unless NODE_ENV is development');
   }
 
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
