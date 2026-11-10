@@ -149,7 +149,7 @@ async function deleteCourse(req, res) {
     if (error.code === '23503') {
       return res.status(409).json({
         success: false,
-        message: 'Course cannot be deleted while students are enrolled',
+        message: 'Course cannot be deleted while it has enrolled students or exams',
       });
     }
     return sendError(res, error, 'Delete course');

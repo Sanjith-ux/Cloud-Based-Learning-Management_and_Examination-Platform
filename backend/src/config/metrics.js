@@ -29,6 +29,19 @@ const loginAttemptsTotal = new client.Counter({
   registers: [register],
 });
 
+const examSubmissionsTotal = new client.Counter({
+  name: 'lms_exam_submissions_total',
+  help: 'Exam submissions by result',
+  labelNames: ['result'], // passed | failed
+  registers: [register],
+});
+
+const examViolationsTotal = new client.Counter({
+  name: 'lms_exam_violations_total',
+  help: 'Exam security violations reported with submissions (tab switches, copy attempts, ...)',
+  registers: [register],
+});
+
 // PostgreSQL connection pool state, read at scrape time
 new client.Gauge({
   name: 'lms_db_pool_connections',
@@ -65,4 +78,11 @@ async function metricsHandler(req, res) {
   res.end(await register.metrics());
 }
 
-module.exports = { register, metricsMiddleware, metricsHandler, loginAttemptsTotal };
+module.exports = {
+  register,
+  metricsMiddleware,
+  metricsHandler,
+  loginAttemptsTotal,
+  examSubmissionsTotal,
+  examViolationsTotal,
+};
