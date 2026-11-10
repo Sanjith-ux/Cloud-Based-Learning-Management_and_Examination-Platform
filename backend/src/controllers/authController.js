@@ -2,6 +2,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { validationResult } = require('express-validator');
 const pool = require('../config/database');
+const { loginAttemptsTotal } = require('../config/metrics');
 
 const SALT_ROUNDS = 10;
 
@@ -69,9 +70,11 @@ async function login(req, res) {
     // Same message for unknown email and wrong password
     const passwordOk = user && (await bcrypt.compare(password, user.password_hash));
     if (!passwordOk) {
+      loginAttemptsTotal.inc({ result: 'failure' });
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
 
+    loginAttemptsTotal.inc({ result: 'success' });
     res.json({ success: true, token: signToken(user), user: safeUser(user) });
   } catch (error) {
     console.error('Login error:', error.message);

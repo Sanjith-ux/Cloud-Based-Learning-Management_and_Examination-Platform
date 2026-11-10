@@ -4,11 +4,16 @@ const pool = require('./config/database');
 const authRoutes = require('./routes/authRoutes');
 const courseRoutes = require('./routes/courseRoutes');
 const studentRoutes = require('./routes/studentRoutes');
+const { metricsMiddleware, metricsHandler } = require('./config/metrics');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+app.use(metricsMiddleware);
 app.use(express.json());
+
+// Prometheus scrapes this endpoint
+app.get('/metrics', metricsHandler);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/courses', courseRoutes);
