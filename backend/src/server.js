@@ -4,6 +4,9 @@ const pool = require('./config/database');
 const authRoutes = require('./routes/authRoutes');
 const courseRoutes = require('./routes/courseRoutes');
 const studentRoutes = require('./routes/studentRoutes');
+const examRoutes = require('./routes/examRoutes');
+const resultRoutes = require('./routes/resultRoutes');
+const submissionRoutes = require('./routes/submissionRoutes');
 const { metricsMiddleware, metricsHandler } = require('./config/metrics');
 
 const app = express();
@@ -18,6 +21,9 @@ app.get('/metrics', metricsHandler);
 app.use('/api/auth', authRoutes);
 app.use('/api/courses', courseRoutes);
 app.use('/api/students', studentRoutes);
+app.use('/api/exams', examRoutes);
+app.use('/api/results', resultRoutes);
+app.use('/api/submissions', submissionRoutes);
 
 app.get('/api/health', (req, res) => {
   res.json({
