@@ -1,15 +1,19 @@
 import { apiClient } from './axios';
-import type { Exam, Submission } from '../types';
+import type { ApiResponse, Exam, ExamInput, Submission, SubmitPayload } from '../types';
+
+type Id = number | string;
 
 export const examsApi = {
-  getAll: (params?: object) => apiClient.get<{ data: Exam[] }>('/exams', { params }),
-  getById: (id: string) => apiClient.get<{ data: Exam }>(`/exams/${id}`),
-  create: (data: Partial<Exam> & { questions?: object[] }) => apiClient.post<{ data: Exam }>('/exams', data),
-  update: (id: string, data: Partial<Exam>) => apiClient.put<{ data: Exam }>(`/exams/${id}`, data),
-  delete: (id: string) => apiClient.delete(`/exams/${id}`),
-  publish: (id: string) => apiClient.patch(`/exams/${id}/publish`),
-  submit: (examId: string, payload: { answers: object[]; timeTaken: number; violations?: string[] }) =>
-    apiClient.post<{ data: Submission }>(`/exams/${examId}/submit`, payload),
-  getSubmissions: (examId: string) => apiClient.get<{ data: Submission[] }>(`/exams/${examId}/submissions`),
-  getMySubmissions: () => apiClient.get<{ data: Submission[] }>('/submissions/my'),
+  getAll: (params?: { courseId?: Id }) => apiClient.get<ApiResponse<Exam[]>>('/exams', { params }),
+  getById: (id: Id) => apiClient.get<ApiResponse<Exam>>(`/exams/${id}`),
+  create: (data: ExamInput) => apiClient.post<ApiResponse<Exam>>('/exams', data),
+  update: (id: Id, data: Partial<Omit<ExamInput, 'course_id'>>) =>
+    apiClient.put<ApiResponse<Exam>>(`/exams/${id}`, data),
+  delete: (id: Id) => apiClient.delete(`/exams/${id}`),
+  setPublished: (id: Id, published: boolean) =>
+    apiClient.patch<ApiResponse<Exam>>(`/exams/${id}/publish`, { published }),
+  submit: (examId: Id, payload: SubmitPayload) =>
+    apiClient.post<ApiResponse<Submission>>(`/exams/${examId}/submit`, payload),
+  getSubmissions: (examId: Id) => apiClient.get<ApiResponse<Submission[]>>(`/exams/${examId}/submissions`),
+  getMySubmissions: () => apiClient.get<ApiResponse<Submission[]>>('/submissions/my'),
 };

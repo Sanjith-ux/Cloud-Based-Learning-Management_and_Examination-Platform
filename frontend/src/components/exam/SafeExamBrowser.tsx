@@ -5,38 +5,55 @@ import { useExamSecurity } from '../../hooks/useExamSecurity';
 
 interface Props {
   children: React.ReactNode;
-  onTerminate?: () => void;
+  /** Called once when the student starts the exam */
+  onStart?: () => void;
+  /** Called on every violation with the full list so far */
+  onViolation?: (violations: string[]) => void;
+  /** Called once when the maximum number of violations is reached */
+  onTerminate?: (violations: string[]) => void;
   examTitle: string;
 }
 
 const MAX_VIOLATIONS = 3;
 
-export default function SafeExamBrowser({ children, onTerminate, examTitle }: Props) {
+export default function SafeExamBrowser({ children, onStart, onViolation, onTerminate, examTitle }: Props) {
   const [violations, setViolations] = useState<string[]>([]);
   const [showWarning, setShowWarning] = useState(false);
   const [warningMsg, setWarningMsg] = useState('');
   const [terminated, setTerminated] = useState(false);
   const [showInstructions, setShowInstructions] = useState(true);
   const violRef = useRef<string[]>([]);
+  const terminatedRef = useRef(false);
+
+  // Both the violation handler and the security hook can trigger this, so only run it once
+  const terminate = useCallback(() => {
+    if (terminatedRef.current) return;
+    terminatedRef.current = true;
+    setTerminated(true);
+    onTerminate?.(violRef.current);
+  }, [onTerminate]);
 
   const handleViolation = useCallback((type: string) => {
+    if (terminatedRef.current) return;
     const next = [...violRef.current, type];
     violRef.current = next;
     setViolations(next);
+    onViolation?.(next);
     setWarningMsg(type);
     setShowWarning(true);
     setTimeout(() => setShowWarning(false), 4000);
-    if (next.length >= MAX_VIOLATIONS) { setTerminated(true); onTerminate?.(); }
-  }, [onTerminate]);
+    if (next.length >= MAX_VIOLATIONS) terminate();
+  }, [onViolation, terminate]);
 
   const { activate, deactivate, enterFullscreen } = useExamSecurity({
     onViolation: handleViolation,
     maxViolations: MAX_VIOLATIONS,
-    onMaxViolations: () => { setTerminated(true); onTerminate?.(); },
+    onMaxViolations: terminate,
   });
 
   const handleStart = async () => {
     setShowInstructions(false);
+    onStart?.();
     await activate();
   };
 
@@ -50,7 +67,10 @@ export default function SafeExamBrowser({ children, onTerminate, examTitle }: Pr
           <X className="w-10 h-10 text-red-400" />
         </div>
         <h2 className="text-2xl font-bold text-red-400 mb-3">Exam Terminated</h2>
-        <p className="text-slate-400 mb-4">Your exam has been terminated due to {MAX_VIOLATIONS} security violations.</p>
+        <p className="text-slate-400 mb-4">
+          Your exam has been terminated due to {MAX_VIOLATIONS} security violations.
+          The answers you gave so far are submitted automatically.
+        </p>
         <ul className="space-y-1">
           {violations.map((v, i) => (
             <li key={i} className="text-xs text-red-400 glass rounded px-3 py-1">{i + 1}. {v}</li>
