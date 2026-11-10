@@ -1,0 +1,33 @@
+groups:
+  - name: lms-backend
+    rules:
+      - alert: BackendDown
+        expr: up{job="lms-backend"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "LMS backend is not responding to Prometheus"
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status_code=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_requests_total[5m])), 1e-9) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 5% of backend requests are failing with 5xx"
+
+      - alert: SlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "95th percentile response time is above 1 second"
+
+      - alert: LoginFailureSpike
+        expr: sum(rate(lms_login_attempts_total{result="failure"}[5m])) * 60 > 20
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 20 failed logins per minute (possible brute-force attempt)"
