@@ -65,6 +65,7 @@ export default function App() {
         <Route path="/teacher/courses/:id/edit" element={<CreateCourse />} />
         <Route path="/teacher/exams"           element={<ManageExams />} />
         <Route path="/teacher/exams/create"    element={<CreateExam />} />
+        <Route path="/teacher/exams/:id/edit"  element={<CreateExam />} />
         <Route path="/teacher/results"         element={<ViewResults />} />
       </Route>
 
