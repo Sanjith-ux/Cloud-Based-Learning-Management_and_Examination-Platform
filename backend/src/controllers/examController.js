@@ -24,6 +24,7 @@ const EXAM_SELECT = `
          e.duration, e.passing_marks,
          COALESCE(q.total_marks, 0)::int AS total_marks,
          COALESCE(q.question_count, 0)::int AS question_count,
+         (SELECT COUNT(*) FROM submissions s WHERE s.exam_id = e.id)::int AS submission_count,
          e.start_time, e.end_time, e.published,
          CASE WHEN NOW() < e.start_time THEN 'upcoming'
               WHEN NOW() > e.end_time THEN 'closed'
