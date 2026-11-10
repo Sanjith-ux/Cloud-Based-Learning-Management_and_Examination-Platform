@@ -2,10 +2,18 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Clock, AlertTriangle } from 'lucide-react';
 
-interface Props { durationMinutes: number; onTimeUp: () => void; onTimeWarning?: (m: number) => void; }
+interface Props {
+  durationMinutes: number;
+  /** Seconds actually left, e.g. when the exam window closes before the full duration */
+  limitSeconds?: number;
+  onTimeUp: () => void;
+  onTimeWarning?: (m: number) => void;
+}
 
-export default function ExamTimer({ durationMinutes, onTimeUp, onTimeWarning }: Props) {
-  const [secondsLeft, setSecondsLeft] = useState(durationMinutes * 60);
+export default function ExamTimer({ durationMinutes, limitSeconds, onTimeUp, onTimeWarning }: Props) {
+  const [secondsLeft, setSecondsLeft] = useState(() =>
+    Math.max(1, Math.floor(Math.min(durationMinutes * 60, limitSeconds ?? Infinity)))
+  );
 
   useEffect(() => {
     const t = setInterval(() => {

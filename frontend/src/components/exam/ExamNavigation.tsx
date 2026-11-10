@@ -1,10 +1,10 @@
 import { motion } from 'framer-motion';
 import type { Question } from '../../types';
 
-interface Props { questions: Question[]; current: number; answers: Record<string, string | number>; onSelect: (i: number) => void; }
+interface Props { questions: Question[]; current: number; answers: Record<number, string | number>; onSelect: (i: number) => void; }
 
 export default function ExamNavigation({ questions, current, answers, onSelect }: Props) {
-  const answered = questions.filter(q => answers[q._id] !== undefined).length;
+  const answered = questions.filter(q => answers[q.id] !== undefined).length;
   return (
     <div className="glass-strong rounded-2xl p-4 border border-white/8">
       <div className="mb-4">
@@ -18,10 +18,10 @@ export default function ExamNavigation({ questions, current, answers, onSelect }
       </div>
       <div className="grid grid-cols-5 gap-1.5">
         {questions.map((q, i) => (
-          <motion.button key={q._id} whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => onSelect(i)}
+          <motion.button key={q.id} whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => onSelect(i)}
             className={`w-full aspect-square rounded-lg text-xs font-semibold transition-all ${
               i === current ? 'bg-gradient-to-br from-primary-500 to-accent-500 text-white shadow-lg'
-              : answers[q._id] !== undefined ? 'bg-green-500/20 border border-green-500/40 text-green-400'
+              : answers[q.id] !== undefined ? 'bg-green-500/20 border border-green-500/40 text-green-400'
               : 'glass border border-white/10 text-slate-400 hover:border-white/20'
             }`}>{i + 1}</motion.button>
         ))}
