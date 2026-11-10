@@ -1,13 +1,21 @@
 import { apiClient } from './axios';
-import type { Course, Enrollment } from '../types';
+import type { ApiResponse, Course, EnrolledCourse, Enrollment } from '../types';
+
+export interface CourseInput {
+  title: string;
+  description: string;
+  published?: boolean;
+}
 
 export const coursesApi = {
-  getAll: (params?: object) => apiClient.get<{ data: Course[]; total: number }>('/courses', { params }),
-  getById: (id: string) => apiClient.get<{ data: Course }>(`/courses/${id}`),
-  create: (data: Partial<Course>) => apiClient.post<{ data: Course }>('/courses', data),
-  update: (id: string, data: Partial<Course>) => apiClient.put<{ data: Course }>(`/courses/${id}`, data),
-  delete: (id: string) => apiClient.delete(`/courses/${id}`),
-  enroll: (courseId: string) => apiClient.post<{ data: Enrollment }>(`/courses/${courseId}/enroll`),
-  getMyEnrollments: () => apiClient.get<{ data: Enrollment[] }>('/enrollments/my'),
-  getTeacherCourses: () => apiClient.get<{ data: Course[] }>('/courses/my'),
+  getAll: () => apiClient.get<ApiResponse<Course[]>>('/courses'),
+  getById: (id: number | string) => apiClient.get<ApiResponse<Course>>(`/courses/${id}`),
+  create: (data: CourseInput) => apiClient.post<ApiResponse<Course>>('/courses', data),
+  update: (id: number | string, data: Partial<CourseInput>) =>
+    apiClient.put<ApiResponse<Course>>(`/courses/${id}`, data),
+  delete: (id: number | string) => apiClient.delete(`/courses/${id}`),
+  enroll: (courseId: number | string) =>
+    apiClient.post<ApiResponse<Enrollment>>(`/courses/${courseId}/enroll`),
+  getMyEnrollments: () => apiClient.get<ApiResponse<EnrolledCourse[]>>('/students/me/courses'),
+  getTeacherCourses: () => coursesApi.getAll(),
 };

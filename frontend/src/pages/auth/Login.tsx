@@ -87,14 +87,6 @@ export default function Login() {
           <Link to="/register" className="text-primary-400 hover:text-primary-300 font-medium">Sign Up</Link>
         </p>
 
-        <div className="mt-6 p-4 glass rounded-xl border border-white/5">
-          <p className="text-xs text-slate-500 font-medium mb-2">Demo Credentials:</p>
-          <div className="space-y-1 text-xs text-slate-400">
-            <p>👨‍🎓 Student: student@demo.com / password</p>
-            <p>👨‍🏫 Teacher: teacher@demo.com / password</p>
-            <p>👑 Admin: admin@demo.com / password</p>
-          </div>
-        </div>
       </div>
     </motion.div>
   );

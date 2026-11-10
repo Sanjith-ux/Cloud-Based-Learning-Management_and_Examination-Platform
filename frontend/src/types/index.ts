@@ -1,13 +1,13 @@
 export type Role = 'student' | 'teacher' | 'admin';
 
 export interface User {
-  _id: string;
+  id: number;
   name: string;
   email: string;
   role: Role;
   avatar?: string;
   bio?: string;
-  createdAt: string;
+  created_at: string;
 }
 
 export interface AuthState {
@@ -16,39 +16,29 @@ export interface AuthState {
   isLoading: boolean;
 }
 
-export interface Course {
-  _id: string;
-  title: string;
-  description: string;
-  instructor: User;
-  thumbnail?: string;
-  category: string;
-  level: 'beginner' | 'intermediate' | 'advanced';
-  duration: string;
-  enrolledCount: number;
-  rating: number;
-  materials: Material[];
-  isPublished: boolean;
-  createdAt: string;
+export interface ApiResponse<T> {
+  success: boolean;
+  data: T;
 }
 
-export interface Material {
-  _id: string;
+export interface Course {
+  id: number;
   title: string;
-  type: 'video' | 'pdf' | 'link' | 'text';
-  url: string;
-  duration?: string;
-  order: number;
+  description: string;
+  teacher_id: number;
+  published: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Enrollment {
-  _id: string;
-  student: User;
-  course: Course;
-  progress: number;
-  enrolledAt: string;
-  completedAt?: string;
+  id: number;
+  course_id: number;
+  student_id: number;
+  enrolled_at: string;
 }
+
+export type EnrolledCourse = Course & Pick<Enrollment, 'enrolled_at'>;
 
 export interface Question {
   _id: string;
