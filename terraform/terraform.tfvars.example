@@ -1,0 +1,20 @@
+# Copy to terraform.tfvars (ignored by Git) on the Terraform/Jenkins runner.
+# Authenticate there with az login, then export locally (never commit the ID):
+# export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+location            = "eastasia"
+admin_username      = "azureuser"
+ssh_public_key_path = "~/.ssh/educloud_azure.pub"
+
+# REPLACE this documentation-only address with the trusted public egress IP
+# of the university network and any other approved SSH clients.
+ssh_source_cidrs = ["203.0.113.10/32"]
+
+# Resolve and pin before planning (read-only):
+# az vm image show --location eastasia --urn Canonical:ubuntu-24_04-lts:server:latest --query name -o tsv
+ubuntu_image_version = "24.04.202612030"
+
+# Keep the private key only on the approved SSH client/Jenkins credential store.
+# Do not copy private keys, Azure tokens or application secrets into this file.
+# After approved provisioning, wait for cloud-init before deploying containers.
+# The existing Compose frontend uses 8080:80. Deployment needs an explicit
+# 80:80 mapping to serve application_url; this Terraform does not deploy the app.

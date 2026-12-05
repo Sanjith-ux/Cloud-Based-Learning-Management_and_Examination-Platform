@@ -1,0 +1,56 @@
+// DECLARATIVE STAGE FRAGMENT ONLY. Do not use as a replacement pipeline.
+// Adapt after inspecting EduCloud-CI's dashboard script; see MONDAY.md.
+// Inherit the SAME root-labelled agent, workspace and Docker daemon as image tests.
+// Upstream must set env.RELEASE_ID, test the images and save their manifest.
+stage('Deploy tested release to Azure') {
+    when {
+        expression {
+            // GIT_BRANCH depends on the actual checkout step; fail closed if absent.
+            currentBuild.currentResult == 'SUCCESS' &&
+                (env.GIT_BRANCH in ['origin/docker-integration', 'docker-integration'])
+        }
+    }
+    options { timeout(time: 20, unit: 'MINUTES') }
+    steps {
+        sshagent(credentials: ['educloud-azure-deploy']) {
+            withCredentials([
+                sshUserPrivateKey(credentialsId: 'educloud-azure-deploy',
+                                  keyFileVariable: 'SSH_KEY',
+                                  usernameVariable: 'DEPLOY_USER'),
+                file(credentialsId: 'educloud-azure-known-hosts',
+                     variable: 'KNOWN_HOSTS')
+            ]) {
+                sh '''#!/usr/bin/env bash
+set -euo pipefail
+set +x
+: "${RELEASE_ID:?Set after checkout and before the existing build/test stages}"
+: "${GIT_COMMIT:?Actual checked-out commit is required}"
+test "$DEPLOY_USER" = azureuser
+test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
+test "$RELEASE_ID" = "$GIT_COMMIT-$BUILD_NUMBER"
+test -f scripts/deploy.py
+test -s ".deploy/$RELEASE_ID.json"
+# The existing tested manifest is verified by deploy.py; NEVER regenerate it here.
+bash scripts/deploy.sh "$DEPLOY_USER@104.208.81.89" \
+  "$RELEASE_ID" ".deploy/$RELEASE_ID.json"
+python3 - <<'PY'
+import json, subprocess
+for path in ('/', '/api/health', '/api/db-test'):
+    body = subprocess.check_output(['curl', '-4', '--fail', '--silent',
+        '--show-error', '--max-time', '20', 'http://104.208.81.89' + path])
+    if path != '/':
+        assert json.loads(body).get('success') is True, path
+    print('Public HTTP verified:', path)
+PY
+'''
+            }
+        }
+    }
+    post {
+        always {
+            // Only this nonsecret image manifest; never archive the whole workspace.
+            archiveArtifacts artifacts: ".deploy/${env.RELEASE_ID}.json",
+                             allowEmptyArchive: true, fingerprint: true
+        }
+    }
+}

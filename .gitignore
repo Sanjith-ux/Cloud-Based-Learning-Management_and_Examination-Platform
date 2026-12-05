@@ -155,3 +155,50 @@ node_modules/
 
 # Logs
 *.log
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+*.tfplan.*
+*.plan
+tfplan
+tfplan.*
+plan.out
+plan.json
+crash.log
+crash.*.log
+.terraform.tfstate.lock.info
+.terraformrc
+terraform.rc
+
+# Keep reproducible provider selections and the safe example trackable.
+!.terraform.lock.hcl
+!terraform.tfvars.example
+
+# Deployment secrets
+.env
+.env.production
+*.pem
+*.key
+*.p12
+*.pfx
+.ssh/
+.azure/
+.aws/
+id_rsa
+id_ed25519
+educloud_azure
+
+# Local deployment output and exported Docker images
+.deploy/
+*.tar
+*.tar.gz
+*.docker-image
+*.dump
+*.dump.part
+__pycache__/
+*.py[cod]

@@ -1,0 +1,44 @@
+#cloud-config
+# Rendered by Terraform templatefile; do not include application secrets here.
+write_files:
+  - path: /usr/local/sbin/educloud-bootstrap
+    owner: root:root
+    permissions: '0700'
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      export DEBIAN_FRONTEND=noninteractive
+
+      apt-get -o Acquire::Retries=5 update
+      apt-get -o Acquire::Retries=5 install -y ca-certificates curl git
+      install -m 0755 -d /etc/apt/keyrings
+      curl --fail --silent --show-error --location --retry 5 \
+        https://download.docker.com/linux/ubuntu/gpg \
+        -o /etc/apt/keyrings/docker.asc
+      chmod a+r /etc/apt/keyrings/docker.asc
+
+      . /etc/os-release
+      cat > /etc/apt/sources.list.d/docker.sources <<EOF
+      Types: deb
+      URIs: https://download.docker.com/linux/ubuntu
+      Suites: $VERSION_CODENAME
+      Components: stable
+      Architectures: $(dpkg --print-architecture)
+      Signed-By: /etc/apt/keyrings/docker.asc
+      EOF
+
+      apt-get -o Acquire::Retries=5 update
+      apt-get -o Acquire::Retries=5 install -y \
+        docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+      systemctl enable --now docker
+      usermod -aG docker '${admin_username}'
+      install -d -m 0755 -o '${admin_username}' -g "$(id -gn '${admin_username}')" /opt/educloud
+      docker --version
+      docker compose version
+
+runcmd:
+  - [bash, /usr/local/sbin/educloud-bootstrap]
+
+# Terraform completion does not imply cloud-init completion. Before deploying:
+# sudo cloud-init status --wait
+# cloud-init installs prerequisites only; Jenkins deploys the application later.
