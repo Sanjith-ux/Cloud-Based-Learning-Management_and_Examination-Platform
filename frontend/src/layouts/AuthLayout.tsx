@@ -15,7 +15,7 @@ export default function AuthLayout() {
             <GraduationCap className="w-8 h-8 text-white" />
           </motion.div>
           <h1 className="text-4xl font-black gradient-text">EduCloud</h1>
-          <p className="text-slate-400 text-sm mt-2">Cloud-Based Learning & Examination Platform</p>
+          <p className="text-slate-400 text-sm mt-2">Cloud-Based Learning & Examination Platform — CI/CD Demo</p>
         </motion.div>
         <Outlet />
       </div>
