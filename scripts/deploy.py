@@ -15,6 +15,8 @@ import tarfile
 import tempfile
 import time
 
+REPOSITORIES = {s: 'chathumi1010/educloud-' + s for s in ('backend', 'frontend')}
+
 # Lock before reading the upload or creating staging files. Exec retains the FD.
 RECEIVER = r'''
 import fcntl, os, pathlib, shutil, sys, tarfile, tempfile
@@ -76,6 +78,8 @@ def read_manifest(path, release=None):
     release_id(manifest['release'])
     if release is not None and manifest['release'] != release:
         raise ValueError('Manifest release mismatch')
+    if manifest.get('mode', 'ssh') not in ('ssh', 'registry'):
+        raise ValueError('Invalid deployment mode')
     for service in ('backend', 'frontend'):
         entry = manifest[service]
         if not re.fullmatch(r'sha256:[a-f0-9]{64}', entry['id']):
@@ -84,14 +88,57 @@ def read_manifest(path, release=None):
             raise ValueError('Invalid image reference')
         if not entry['ref'].endswith(':' + manifest['release']):
             raise ValueError('Image tag must match the unique release ID')
+        if manifest.get('mode') == 'registry':
+            if entry.get('registry_tag') != REPOSITORIES[service] + ':' + manifest['release']:
+                raise ValueError('Invalid registry release tag')
+            if not re.fullmatch(r'sha256:[a-f0-9]{64}', entry.get('digest', '')):
+                raise ValueError('Invalid registry digest')
     return manifest
+
+
+def registry_ref(service, entry):
+    return REPOSITORIES[service] + '@' + entry['digest']
 
 
 def verify_images(manifest, refs=False):
     for service in ('backend', 'frontend'):
         entry = manifest[service]
-        if image_id(entry['ref'] if refs else entry['id']) != entry['id']:
+        ref = (registry_ref(service, entry) if manifest.get('mode') == 'registry'
+               else entry['ref']) if refs else entry['id']
+        if image_id(ref) != entry['id']:
             raise ValueError('Tested image mismatch: ' + service)
+
+
+def publish_registry(manifest_path, output_path):
+    """Explicit publishing command; never called by deploy/apply/recover."""
+    manifest = read_manifest(manifest_path)
+    if manifest.get('mode', 'ssh') != 'ssh':
+        raise ValueError('Publish requires the original tested-image manifest')
+    # Exclusive output prevents accidental reuse of a completed publishing run.
+    with Path(output_path).open('x') as output:
+        try:
+            verify_images(manifest, refs=True)
+            run([sys.executable, str(Path(__file__).with_name('audit_public_images.py')), str(manifest_path)])
+            for service in ('backend', 'frontend'):
+                entry = manifest[service]
+                tag = REPOSITORIES[service] + ':' + manifest['release']
+                # Tag the recorded immutable ID, never a potentially mutable tag.
+                run(['docker', 'tag', entry['id'], tag])
+                result = run(['docker', 'push', tag], capture=True)
+                digests = re.findall(r'digest: (sha256:[a-f0-9]{64})\b', result)
+                if len(set(digests)) != 1:
+                    raise ValueError('Missing or ambiguous push digest: ' + service)
+                entry.update(registry_tag=tag, digest=digests[0])
+                ref = registry_ref(service, entry)
+                run(['docker', 'pull', '--platform', 'linux/amd64', ref])
+                if image_id(ref) != entry['id']:
+                    raise ValueError('Published image mismatch: ' + service)
+            verify_images(manifest, refs=True)
+            manifest['mode'] = 'registry'
+            output.write(json.dumps(manifest, indent=2) + '\n')
+        except BaseException:
+            Path(output_path).unlink(missing_ok=True)
+            raise
 
 
 def compose(root, release, *args):
@@ -248,7 +295,18 @@ def apply(root, stage, release):
             continue
         if found != entry['id']:
             raise ValueError('Existing release tag collision: ' + service)
-    run(['docker', 'image', 'load', '-i', str(stage / 'images.tar')])
+    if manifest.get('mode') == 'registry':
+        # Public repositories: deliberately use an empty Docker auth config.
+        with tempfile.TemporaryDirectory(prefix='educloud-pull-') as config:
+            for service in ('backend', 'frontend'):
+                run(['docker', '--config', config, 'pull', '--platform', 'linux/amd64',
+                     registry_ref(service, manifest[service])])
+        verify_images(manifest, refs=True)
+        # Retain an offline archive on the server, never transfer image layers.
+        run(['docker', 'image', 'save', '-o', str(stage / 'images.tar'),
+             manifest['backend']['id'], manifest['frontend']['id']])
+    else:
+        run(['docker', 'image', 'load', '-i', str(stage / 'images.tar')])
     verify_images(manifest, refs=True)  # After load, BEFORE app changes.
     secrets_file(root)
     previous = baseline(root)
@@ -281,11 +339,13 @@ def apply(root, stage, release):
     print('Deployed and verified: ' + release, flush=True)
 
 
-def deploy(target, release, manifest_path):
+def deploy(target, release, manifest_path, mode='ssh'):
     release_id(release)
     if not re.fullmatch(r'[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+', target):
         raise ValueError('Invalid SSH target')
     manifest = read_manifest(manifest_path, release)
+    if manifest.get('mode', 'ssh') != mode:
+        raise ValueError('Deployment mode does not match manifest')
     verify_images(manifest, refs=True)
     key, hosts = os.environ['SSH_KEY'], os.environ['KNOWN_HOSTS']
     if not Path(key).is_file() or not Path(hosts).is_file():
@@ -302,12 +362,16 @@ def deploy(target, release, manifest_path):
         (stage / 'scripts').mkdir()
         shutil.copy(__file__, stage / 'scripts/deploy.py')
         (stage / 'manifest.json').write_text(json.dumps(manifest))
-        run(['docker', 'image', 'save', '-o', str(stage / 'images.tar'),
-             manifest['backend']['ref'], manifest['frontend']['ref']])
+        if mode == 'ssh':
+            run(['docker', 'image', 'save', '-o', str(stage / 'images.tar'),
+                 manifest['backend']['ref'], manifest['frontend']['ref']])
         verify_images(manifest, refs=True)  # Detect mutation during packaging.
         archive = stage / 'bundle.tar.gz'
         with tarfile.open(archive, 'w:gz') as output:
-            for path in ('docker-compose.production.yml', 'database', 'scripts', 'manifest.json', 'images.tar'):
+            paths = ['docker-compose.production.yml', 'database', 'scripts', 'manifest.json']
+            if mode == 'ssh':
+                paths.append('images.tar')
+            for path in paths:
                 output.add(stage / path, arcname=path)
         command = 'python3 -c ' + shlex.quote(RECEIVER) + ' /opt/educloud ' + shlex.quote(release)
         with archive.open('rb') as source:
@@ -318,9 +382,10 @@ def deploy(target, release, manifest_path):
 
 
 def main(args):
-    lengths = {'manifest': 4, 'deploy': 4, 'apply': 5, 'backup': 2, 'recover': 3, 'verify': 2}
+    lengths = {'manifest': 4, 'publish-registry': 3, 'deploy': 4, 'deploy-registry': 4,
+               'apply': 5, 'backup': 2, 'recover': 3, 'verify': 2}
     if not args or lengths.get(args[0]) != len(args):
-        raise ValueError('Commands: manifest RELEASE BACKEND FRONTEND; deploy HOST RELEASE MANIFEST; backup ROOT; recover ROOT RELEASE; verify ROOT')
+        raise ValueError('Commands: manifest RELEASE BACKEND FRONTEND; publish-registry TESTED_MANIFEST OUTPUT; deploy[-registry] HOST RELEASE MANIFEST; backup ROOT; recover ROOT RELEASE; verify ROOT')
     if args[0] == 'manifest':
         release = release_id(args[1])
         manifest = {'release': release}
@@ -331,6 +396,10 @@ def main(args):
         print(json.dumps(manifest, indent=2))
     elif args[0] == 'deploy':
         deploy(*args[1:4])
+    elif args[0] == 'deploy-registry':
+        deploy(*args[1:4], mode='registry')
+    elif args[0] == 'publish-registry':
+        publish_registry(*args[1:3])
     elif args[0] == 'apply':
         root, stage, release, lock_fd = Path(args[1]), Path(args[2]), release_id(args[3]), int(args[4])
         held, expected = os.fstat(lock_fd), (root / '.deploy.lock').stat()

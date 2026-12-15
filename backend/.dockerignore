@@ -1,12 +1,33 @@
-node_modules
-.env
-.env.*
-!.env.example
-npm-debug.log*
-.git
-.gitignore
-Dockerfile
-README.md
-tests
-coverage
-.DS_Store
+# Public image context: allow only runtime inputs.
+**
+!package.json
+!package-lock.json
+!src/
+!src/**
+# Development demo credentials must never enter a public image layer.
+src/scripts/seedDemoUsers.js
+
+# Never send credentials, local state, backups or caches, including nested copies.
+**/.env
+**/.env.*
+**/.npmrc
+**/.yarnrc*
+**/.git
+**/.ssh
+**/.aws
+**/.azure
+**/.docker
+**/.deploy
+**/.terraform
+**/node_modules
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*
+**/*.tfstate*
+**/*.tfvars*
+**/*.dump*
+**/*.tar*
+**/*.log

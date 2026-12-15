@@ -9,7 +9,99 @@ before integration. The deployment tool builds nothing and requires Python 3.9+
 on the Linux amd64 Jenkins agent and Azure host, Docker, OpenSSH, curl, and Compose
 with `--wait` support on Azure. Python uses only the standard library.
 
-## Jenkins integration
+## Docker Hub integration into the existing dashboard job
+
+Keep the current pipeline, checkout, validation and tests. SSH image transfer
+remains the default. Registry deployment requires `--registry` and a separately
+promoted registry manifest. No infrastructure, Compose or server-secret edits.
+
+1. After checkout on `docker-integration`, set
+   `env.RELEASE_ID = "${env.GIT_COMMIT}-${env.BUILD_NUMBER}"`. Keep builds, tests,
+   publish and CD on one Linux amd64 agent/workspace/Docker daemon. Queue builds
+   with `disableConcurrentBuilds()` and prevent CD after unstable tests with
+   `skipStagesAfterUnstable()` (Declarative). Preserve existing job properties.
+2. Keep MONDAY.md's candidate image adapter: build backend
+   `educloud-backend:$RELEASE_ID`, frontend test builder
+   `educloud-frontend-test:$RELEASE_ID` and final frontend
+   `educloud-frontend:$RELEASE_ID`, all `--platform linux/amd64` and frontend
+   `--build-arg VITE_API_URL=/api`. Keep isolated DB tests, frontend builder tests
+   and final frontend asset comparison. Never publish the frontend test image.
+   Only after those checks, create the original tested manifest once:
+
+   ```bash
+   mkdir -p .deploy
+   python3 scripts/deploy.py manifest "$RELEASE_ID" \
+     "educloud-backend:$RELEASE_ID" "educloud-frontend:$RELEASE_ID" \
+     > ".deploy/$RELEASE_ID.json"
+   ```
+
+3. Confirm public repositories `chathumi1010/educloud-backend` and
+   `chathumi1010/educloud-frontend`. Jenkins username/password credential
+   `dockerhub-credentials` must contain username `chathumi1010` and a Docker Hub
+   write-capable token in the password field. Keep SSH credentials
+   `educloud-azure-deploy` and verified `educloud-azure-known-hosts`. Credentials
+   Binding and SSH Agent plugins must be installed; credentials are for trusted
+   branch jobs and maintainers only.
+4. Insert the complete [publish stage](jenkins-dockerhub-publish-stage.groovy.example)
+   after successful image tests/manifest creation, then the updated
+   [CD stage](jenkins-cd-stage.groovy.example), both before existing cleanup.
+   These are Declarative fragments. For Scripted jobs, adapt their shell bodies,
+   credential bindings and success/branch gates using Snippet Generator; do not
+   replace the existing dashboard pipeline. No cleanup, rebuild or source image
+   retagging may occur between tests, publish and CD.
+5. Publish logs in using `docker login --password-stdin` with an isolated temporary
+   `DOCKER_CONFIG` outside the workspace/build contexts, deleted on exit. Before
+   **any push**, `publish-registry` audits source inputs, image config/history and
+   every saved layer. It tags the recorded tested IDs, pushes unique release tags,
+   captures push digests, pulls by digest, checks linux/amd64 and verifies IDs.
+   Both images must pass to write `.deploy/$RELEASE_ID.registry.json`. Archive
+   both manifests; never regenerate the tested manifest in publish or CD.
+6. Inside existing SSH credential/agent bindings, CD runs:
+
+   ```bash
+   bash scripts/deploy.sh --registry azureuser@104.208.81.89 \
+     "$RELEASE_ID" ".deploy/$RELEASE_ID.registry.json"
+   ```
+
+   SSH transfers only Compose, deployment Python, initialization SQL and manifest.
+   Under the server lock, Azure anonymously pulls each
+   `chathumi1010/educloud-{backend,frontend}@sha256:...` using an empty auth config,
+   verifies both IDs before app changes and saves a local `images.tar` before
+   backup/startup. Compose still pins image IDs with `--pull never`. Secrets, DB
+   container and volume, health checks and rollback are preserved. Recovery uses
+   local IDs/archive without registry access; never prune retained release images.
+
+Registry manifests retain original `ref` and tested `id`, adding `registry_tag`,
+`digest` and top-level `mode: registry`. Old manifests without mode remain valid.
+Wrong modes/repositories, malformed digests, pull failures and ID mismatches fail
+closed. A failed publish may leave one public tag but no deployable registry
+manifest. Retry with a **new build/release ID**; never overwrite a released tag.
+Configure Docker Hub tag immutability where available. Deploy always uses digests.
+
+SSH fallback: omit the publish stage, remove `--registry` from CD, change its two
+manifest paths from `$RELEASE_ID.registry.json` to `$RELEASE_ID.json`, and archive
+the original manifest. Existing image-save/SSH/image-load deployment then runs.
+Recovery for either mode uses the unchanged `recover` command below.
+
+Public-image audit: both contexts now allowlist required inputs and exclude nested
+env/auth files, keys, state, backups and the development demo seed script. No
+Dockerfile secret ARG/ENV was found; Vite receives only `/api`. Backend secrets are
+runtime references. Never pass credentials in ARG/ENV, COPY, npm URLs, frontend
+variables or RUN. The publication gate inspects config ENV/history, every layer
+(including deleted files), sensitive paths and common credential/literal-password
+patterns. This heuristic cannot prove absence of all secrets; review unfamiliar
+findings privately, never whitelist real credentials. Older candidate images must
+be rebuilt and tested through normal CI with these hardened contexts before public
+publication. No such rebuild or publication is performed by this local change.
+
+Remaining prerequisites: Azure registry egress, Docker Hub anonymous pull limits,
+and disk space for pulled images plus retained archives. Registry outages prevent
+new registry deployments; locally retained recovery remains available. The local
+review had no EduCloud candidate images, so actual layer/history inspection must
+pass on Jenkins before its first push. No live registry or Azure deployment test
+or dashboard edit is part of local validation.
+
+## SSH image-transfer integration (fallback)
 
 1. Later create a deployment-only SSH key, authorize its public key on Azure,
    and store the private key as a Jenkins SSH credential. Never copy the personal

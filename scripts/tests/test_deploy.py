@@ -25,6 +25,14 @@ def manifest(release, identity=A):
             'frontend': {'ref': 'frontend:' + release, 'id': B}, 'postgres_id': DB}
 
 
+def registry(value):
+    value['mode'] = 'registry'
+    for service in ('backend', 'frontend'):
+        value[service].update(registry_tag=d.REPOSITORIES[service] + ':' + value['release'],
+                              digest='sha256:' + ('e' if service == 'backend' else 'f') * 64)
+    return value
+
+
 class DeploymentTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -55,7 +63,8 @@ class DeploymentTests(unittest.TestCase):
                 raise RuntimeError('simulated rollback health failure')
         stack.enter_context(patch.object(d, 'run', side_effect=lambda args, **kw: events.append(('run', args))))
         stack.enter_context(patch.object(d, 'image_id', side_effect=lambda ref:
-            B if ref.startswith('frontend:') or ref == B else NEW if ref in ('backend:new-2', NEW) else A))
+            B if ref.startswith(('frontend:', d.REPOSITORIES['frontend'] + '@')) or ref == B
+            else NEW if ref in ('backend:new-2', NEW) or ref.startswith(d.REPOSITORIES['backend'] + '@') else A))
         stack.enter_context(patch.object(d, 'secrets_file'))
         stack.enter_context(patch.object(d, 'baseline', return_value=self.previous))
         stack.enter_context(patch.object(d, 'backup', side_effect=RuntimeError('backup failed') if backup_fail else None))
@@ -141,7 +150,15 @@ class DeploymentTests(unittest.TestCase):
                 d.healthy(value)
 
     def test_complete_receiver_failure_rolls_back_under_lock_and_exits_nonzero(self):
+        self.check_receiver_failure('ssh')
+
+    def test_registry_receiver_failure_rolls_back_under_lock_and_exits_nonzero(self):
+        self.check_receiver_failure('registry')
+
+    def check_receiver_failure(self, mode):
         # Real receiver + engine processes; only external Docker/curl are fake.
+        if mode == 'registry':
+            self.registry_stage()
         binaries = self.root / 'bin'
         binaries.mkdir()
         state = self.root / 'state.json'
@@ -155,8 +172,10 @@ with (root/'.deploy.lock').open('a') as lock:
  else: raise SystemExit('LOCK LOST during Docker operation')
 a=sys.argv[1:]; state=root/'state.json'; s=json.loads(state.read_text())
 if a[:2]==['image','inspect']:
- ref=a[-1]; identity=ref if ref.startswith('sha256:') else os.environ['TEST_NEW'] if ref.startswith('backend:') else os.environ['TEST_FRONT']
+ ref=a[-1]; identity=ref if ref.startswith('sha256:') else os.environ['TEST_NEW'] if 'backend' in ref else os.environ['TEST_FRONT']
  print(json.dumps([{'Os':'linux','Architecture':'amd64','Id':identity}]))
+elif a[:2]==['image','save']:
+ pathlib.Path(a[a.index('-o')+1]).write_bytes(b'retained images')
 elif a[0]=='inspect':
  service=a[-1].split('-')[1]
  status='unhealthy' if s['backend']==os.environ['TEST_NEW'] and service=='backend' else 'healthy'
@@ -193,6 +212,8 @@ elif 'pg_restore' in a:
         self.assertNotIn(b'LOCK LOST', result.stderr)
         self.assertEqual(json.loads(state.read_text())['backend'], A)
         self.assertEqual((self.root / 'current').resolve(), self.previous)
+        if mode == 'registry':
+            self.assertTrue((self.root / 'releases/new-2/images.tar').is_file())
 
     def test_reusing_different_release_content_is_rejected(self):
         (self.stage / 'manifest.json').write_text(json.dumps(manifest('old-1', DB)))
@@ -267,6 +288,141 @@ elif 'pg_restore' in a:
             with self.assertRaisesRegex(ValueError, 'Restore the existing'):
                 d.secrets_file(self.root)
         self.assertFalse((self.root / '.env').exists())
+
+    def registry_stage(self):
+        value = registry(manifest('new-2', NEW))
+        (self.stage / 'manifest.json').write_text(json.dumps(value))
+        (self.stage / 'images.tar').unlink()
+        return value
+
+    def test_registry_success_pulls_digests_and_saves_offline_archive_before_changes(self):
+        value = self.registry_stage()
+        with contextlib.ExitStack() as stack:
+            events = self.fixture(stack)
+            d.apply(self.root, self.stage, 'new-2')
+        calls = [e[1] for e in events if e[0] == 'run']
+        pulls = [c for c in calls if 'pull' in c]
+        self.assertEqual([c[-1] for c in pulls], [d.registry_ref(s, value[s]) for s in ('backend', 'frontend')])
+        self.assertTrue(all(c[1] == '--config' and 'linux/amd64' in c for c in pulls))
+        self.assertFalse(any('load' in c for c in calls))
+        save = next(c for c in calls if c[:3] == ['docker', 'image', 'save'])
+        self.assertEqual(save[-2:], [NEW, B])
+        save_index = next(i for i, e in enumerate(events) if e == ('run', save))
+        start_index = next(i for i, e in enumerate(events) if e[0] == 'compose')
+        self.assertLess(save_index, start_index)
+        self.assertEqual((self.root / 'current').resolve().name, 'new-2')
+
+    def test_registry_pull_failure_does_not_touch_secrets_or_containers(self):
+        self.registry_stage()
+        with patch.object(d, 'image_id', side_effect=lambda ref: NEW if ref.startswith('backend:') else B), \
+                patch.object(d, 'run', side_effect=subprocess.CalledProcessError(1, ['docker', 'pull'])), \
+                patch.object(d, 'secrets_file') as secret, patch.object(d, 'compose') as compose:
+            with self.assertRaises(subprocess.CalledProcessError):
+                d.apply(self.root, self.stage, 'new-2')
+            secret.assert_not_called()
+            compose.assert_not_called()
+        self.assertEqual((self.root / 'current').resolve(), self.previous)
+
+    def test_registry_wrong_digest_image_id_fails_before_changes(self):
+        self.registry_stage()
+        with patch.object(d, 'image_id', side_effect=lambda ref: DB if '@' in ref else NEW if ref.startswith('backend:') else B), \
+                patch.object(d, 'run') as run, patch.object(d, 'secrets_file') as secret, patch.object(d, 'compose') as compose:
+            with self.assertRaisesRegex(ValueError, 'Tested image mismatch'):
+                d.apply(self.root, self.stage, 'new-2')
+            secret.assert_not_called()
+            compose.assert_not_called()
+            self.assertFalse(any('save' in c.args[0] for c in run.call_args_list))
+
+    def test_registry_invalid_digest_and_repository_rejected(self):
+        for field, value in [('digest', 'latest'), ('registry_tag', 'attacker/image:new-2')]:
+            data = registry(manifest('new-2', NEW))
+            data['backend'][field] = value
+            (self.stage / 'manifest.json').write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, 'Invalid registry'):
+                d.read_manifest(self.stage / 'manifest.json')
+
+    def test_registry_health_failure_rolls_back_to_legacy_manifest(self):
+        self.registry_stage()
+        self.check_rollback('health')
+
+    def test_recovery_of_registry_release_uses_local_archive_without_registry(self):
+        value = registry(manifest('old-1'))
+        (self.previous / 'manifest.json').write_text(json.dumps(value))
+        failure = subprocess.CalledProcessError(1, ['docker', 'image', 'inspect'])
+        with patch.object(d, 'image_id', side_effect=[failure, A, B]), \
+                patch.object(d, 'run') as run, patch.object(d, 'start_apps') as start:
+            d.restore_apps(self.root, self.previous)
+            run.assert_called_once_with(['docker', 'image', 'load', '-i', str(self.previous / 'images.tar')])
+            self.assertEqual(start.call_args.args[2]['mode'], 'registry')
+
+    def test_registry_repeat_is_noop_without_pull(self):
+        value = registry(manifest('old-1'))
+        (self.previous / 'manifest.json').write_text(json.dumps(value))
+        (self.stage / 'manifest.json').write_text(json.dumps(value))
+        with patch.object(d, 'healthy') as health, patch.object(d, 'run') as run:
+            d.apply(self.root, self.stage, 'old-1')
+            health.assert_called_once()
+            run.assert_not_called()
+
+    def test_registry_ssh_bundle_has_no_images_or_secrets(self):
+        value = self.registry_stage()
+        key, hosts = self.root / 'key', self.root / 'hosts'
+        key.touch(); hosts.touch()
+        members = []
+        def runner(args, **kwargs):
+            self.assertEqual(args[0], 'ssh')
+            self.assertIn('StrictHostKeyChecking=yes', args)
+            with tarfile.open(fileobj=kwargs['source'], mode='r:gz') as bundle:
+                members.extend(bundle.getnames())
+        with patch.dict(os.environ, SSH_KEY=str(key), KNOWN_HOSTS=str(hosts)), \
+                patch.object(d, 'verify_images'), patch.object(d, 'run', side_effect=runner):
+            d.deploy('azureuser@104.208.81.89', 'new-2', self.stage / 'manifest.json', mode='registry')
+        self.assertIn('manifest.json', members)
+        self.assertIn('scripts/deploy.py', members)
+        self.assertFalse(any(p.endswith(('.tar', '.env')) for p in members))
+
+    def test_explicit_mode_mismatch_is_rejected(self):
+        self.registry_stage()
+        with self.assertRaisesRegex(ValueError, 'mode does not match'):
+            d.deploy('azureuser@104.208.81.89', 'new-2', self.stage / 'manifest.json')
+
+    def test_publish_preserves_tested_ids_and_records_push_digest(self):
+        output = self.root / 'published.json'
+        calls = []
+        def runner(args, **kwargs):
+            calls.append(args)
+            return 'release: digest: sha256:' + 'e' * 64 + ' size: 123' if args[1] == 'push' else None
+        def identity(ref):
+            return B if 'frontend' in ref else NEW
+        with patch.object(d, 'run', side_effect=runner), patch.object(d, 'image_id', side_effect=identity):
+            d.publish_registry(self.stage / 'manifest.json', output)
+        result = d.read_manifest(output)
+        self.assertEqual(result['backend']['id'], NEW)
+        self.assertEqual(result['frontend']['id'], B)
+        self.assertEqual(result['mode'], 'registry')
+        self.assertEqual(result['backend']['digest'], 'sha256:' + 'e' * 64)
+        tags = [c for c in calls if c[1] == 'tag']
+        self.assertEqual([c[2] for c in tags], [NEW, B])
+        self.assertTrue(all(c[3].endswith(':new-2') for c in tags))
+        self.assertFalse(any('build' in c for c in calls))
+
+    def test_publish_missing_digest_or_wrong_id_removes_partial_manifest(self):
+        for push_output, bad_id in [('no digest', False), ('digest: sha256:' + 'e' * 64, True)]:
+            output = self.root / 'published.json'
+            def identity(ref):
+                return DB if bad_id and '@' in ref else B if 'frontend' in ref else NEW
+            with patch.object(d, 'run', return_value=push_output), patch.object(d, 'image_id', side_effect=identity):
+                with self.assertRaisesRegex(ValueError, 'digest|Published image mismatch'):
+                    d.publish_registry(self.stage / 'manifest.json', output)
+            self.assertFalse(output.exists())
+
+    def test_publish_audit_failure_prevents_push(self):
+        with patch.object(d, 'image_id', side_effect=lambda ref: B if 'frontend' in ref else NEW), \
+                patch.object(d, 'run', side_effect=ValueError('audit failed')) as run:
+            with self.assertRaisesRegex(ValueError, 'audit failed'):
+                d.publish_registry(self.stage / 'manifest.json', self.root / 'published.json')
+            self.assertEqual(run.call_count, 1)
+            self.assertIn('audit_public_images.py', run.call_args.args[0][1])
 
 
 class ReceiverTests(unittest.TestCase):

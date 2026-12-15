@@ -251,6 +251,10 @@ through another existing mechanism, preserve it and still verify the final asset
 
 Append [jenkins-cd-stage.groovy.example](jenkins-cd-stage.groovy.example) **after all
 successful validation, tests and image checks**, before existing cleanup. It is a
+registry-mode example: first integrate the Docker Hub publish stage using
+[DEPLOYMENT.md](DEPLOYMENT.md#docker-hub-integration-into-the-existing-dashboard-job),
+or follow that section's exact SSH fallback edits to retain image transfer.
+The CD example is a
 Declarative stage fragment, not a full Jenkinsfile. For Scripted Pipeline, adapt
 its credential bindings and shell body to the actual `stage`/`node` structure,
 with an explicit successful-test gate. Use Snippet Generator; do not paste
@@ -347,11 +351,14 @@ frontend/.dockerignore
 docker-compose.production.yml
 scripts/deploy.sh
 scripts/deploy.py
+scripts/audit_public_images.py
 scripts/tests/test_deploy.py
+scripts/tests/test_public_image_audit.py
 scripts/DEPLOYMENT.md
 scripts/MONDAY.md
 scripts/VIVA.md
 scripts/jenkins-cd-stage.groovy.example
+scripts/jenkins-dockerhub-publish-stage.groovy.example
 terraform/providers.tf
 terraform/main.tf
 terraform/variables.tf

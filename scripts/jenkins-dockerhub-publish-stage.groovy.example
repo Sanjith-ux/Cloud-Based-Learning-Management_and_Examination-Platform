@@ -1,0 +1,42 @@
+// DECLARATIVE FRAGMENT: append after candidate-image tests and manifest creation,
+// before the CD stage. Same trusted agent/workspace/daemon; no rebuild or cleanup.
+stage('Publish tested images to Docker Hub') {
+    when {
+        expression {
+            currentBuild.currentResult == 'SUCCESS' &&
+                (env.GIT_BRANCH in ['origin/docker-integration', 'docker-integration'])
+        }
+    }
+    options { timeout(time: 20, unit: 'MINUTES') }
+    steps {
+        withCredentials([usernamePassword(credentialsId: 'dockerhub-credentials',
+                                         usernameVariable: 'DOCKERHUB_USER',
+                                         passwordVariable: 'DOCKERHUB_PASSWORD')]) {
+            sh '''#!/usr/bin/env bash
+set -euo pipefail
+set +x
+umask 077
+: "${RELEASE_ID:?Set after checkout}"
+: "${GIT_COMMIT:?Checked-out commit required}"
+test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
+test "$RELEASE_ID" = "$GIT_COMMIT-$BUILD_NUMBER"
+test "$DOCKERHUB_USER" = chathumi1010
+test -s ".deploy/$RELEASE_ID.json"
+# mktemp is outside the workspace and both Docker build contexts.
+export DOCKER_CONFIG=$(mktemp -d /tmp/educloud-docker-config.XXXXXX)
+trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+printf '%s' "$DOCKERHUB_PASSWORD" | docker login --username "$DOCKERHUB_USER" --password-stdin
+# Audits source inputs, config/history and ALL saved image layers before any push.
+# Tags recorded tested IDs, pushes, captures digests, pulls digests and verifies IDs.
+python3 scripts/deploy.py publish-registry \
+  ".deploy/$RELEASE_ID.json" ".deploy/$RELEASE_ID.registry.json"
+'''
+        }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: ".deploy/${env.RELEASE_ID}.json,.deploy/${env.RELEASE_ID}.registry.json",
+                             allowEmptyArchive: true, fingerprint: true
+        }
+    }
+}

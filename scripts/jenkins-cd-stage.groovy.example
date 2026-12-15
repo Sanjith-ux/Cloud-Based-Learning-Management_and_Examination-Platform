@@ -1,8 +1,9 @@
 // DECLARATIVE STAGE FRAGMENT ONLY. Do not use as a replacement pipeline.
 // Adapt after inspecting EduCloud-CI's dashboard script; see MONDAY.md.
 // Inherit the SAME root-labelled agent, workspace and Docker daemon as image tests.
-// Upstream must set env.RELEASE_ID, test the images and save their manifest.
-stage('Deploy tested release to Azure') {
+// Upstream must test images, save their manifest, then run the Docker Hub publish
+// fragment. SSH fallback: omit --registry and use the original $RELEASE_ID.json.
+stage('Deploy tested registry release to Azure') {
     when {
         expression {
             // GIT_BRANCH depends on the actual checkout step; fail closed if absent.
@@ -29,10 +30,10 @@ test "$DEPLOY_USER" = azureuser
 test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
 test "$RELEASE_ID" = "$GIT_COMMIT-$BUILD_NUMBER"
 test -f scripts/deploy.py
-test -s ".deploy/$RELEASE_ID.json"
+test -s ".deploy/$RELEASE_ID.registry.json"
 # The existing tested manifest is verified by deploy.py; NEVER regenerate it here.
-bash scripts/deploy.sh "$DEPLOY_USER@104.208.81.89" \
-  "$RELEASE_ID" ".deploy/$RELEASE_ID.json"
+bash scripts/deploy.sh --registry "$DEPLOY_USER@104.208.81.89" \
+  "$RELEASE_ID" ".deploy/$RELEASE_ID.registry.json"
 python3 - <<'PY'
 import json, subprocess
 for path in ('/', '/api/health', '/api/db-test'):
@@ -49,7 +50,7 @@ PY
     post {
         always {
             // Only this nonsecret image manifest; never archive the whole workspace.
-            archiveArtifacts artifacts: ".deploy/${env.RELEASE_ID}.json",
+            archiveArtifacts artifacts: ".deploy/${env.RELEASE_ID}.registry.json",
                              allowEmptyArchive: true, fingerprint: true
         }
     }
