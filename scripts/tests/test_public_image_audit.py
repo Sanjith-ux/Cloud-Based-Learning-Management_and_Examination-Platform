@@ -23,6 +23,12 @@ def tar_bytes(files):
 
 
 class PublicAuditTests(unittest.TestCase):
+    documentation_path = 'app/node_modules/pg-connection-string/README.md'
+    documentation = (
+        b'```js\nparse("postgres://someuser:somepassword@somehost:381/somedatabase")\n```\n'
+        b'`postgres://<user>:<password>@<host>:<port>/<database>?<query>`\n'
+        b'socket://user:pass@/var/run/pgsql\n')
+
     def image(self, layers, config=None):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -36,6 +42,42 @@ class PublicAuditTests(unittest.TestCase):
 
     def test_clean_archive(self):
         a.audit_archive(self.image([{'app/src/server.js': b'const password = process.env.DB_PASSWORD;'}]))
+
+    def test_verified_dependency_documentation_placeholders_are_allowed(self):
+        a.audit_archive(self.image([{self.documentation_path: self.documentation}]))
+
+    def test_real_credentials_alongside_example_are_rejected(self):
+        for credential in (b'postgres://service:synthetic-secret@db.internal/production',
+                           b'https://service:synthetic-secret@api.internal',
+                           b'AKIA' + b'Z' * 16):
+            for data in (self.documentation + credential, credential + b'\n' + self.documentation):
+                with self.subTest(credential=credential, data=data):
+                    with self.assertRaisesRegex(ValueError, 'value suppressed') as result:
+                        a.audit_archive(self.image([{self.documentation_path: data}]))
+                    self.assertNotIn(credential.decode(), str(result.exception))
+
+    def test_modified_documentation_url_is_rejected(self):
+        example = b'postgres://someuser:somepassword@somehost:381/somedatabase'
+        variants = (example.replace(b'someuser', b'service'),
+                    example.replace(b'somepassword', b'synthetic-secret'),
+                    example.replace(b'somehost', b'db.internal'),
+                    example + b'-production', example + b'?password=synthetic-secret',
+                    b'postgres://<user>:synthetic-secret@<host>:<port>/<database>?<query>')
+        for url in variants:
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, 'value suppressed'):
+                a.audit_archive(self.image([{self.documentation_path: url}]))
+
+    def test_example_exception_requires_exact_documentation_path(self):
+        for path in ('app/README.md', 'app/node_modules/other/README.md',
+                     'app/node_modules/pg-connection-string/index.js',
+                     'tmp/node_modules/pg-connection-string/README.md'):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'value suppressed'):
+                a.audit_archive(self.image([{path: self.documentation}]))
+
+    def test_documentation_example_is_rejected_in_image_metadata(self):
+        with self.assertRaisesRegex(ValueError, 'image config/history'):
+            a.audit_archive(self.image([], {'history': [
+                {'created_by': self.documentation.decode()}]}))
 
     def test_deleted_environment_file_is_still_rejected(self):
         path = self.image([{'app/.env': b'fixture'}, {'app/.wh..env': b''}])

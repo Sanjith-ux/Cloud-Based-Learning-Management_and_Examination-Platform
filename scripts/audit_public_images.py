@@ -24,10 +24,20 @@ ASSIGNMENT = re.compile(
     rb'(?i)\b(?:DB_PASSWORD|JWT_SECRET|DEMO_PASSWORD|password|api_key|access_token)'
     rb'[\s"\']*[:=]\s*["\'][^"\'\r\n]{4,}["\']')
 SENSITIVE = {'.npmrc', '.yarnrc', '.env', 'id_rsa', 'id_ed25519'}
+# Verified pg-connection-string documentation examples. Match the entire URL,
+# including its host/database, so the sample credentials cannot mask a real URL.
+DOCUMENTATION_PATH = 'app/node_modules/pg-connection-string/README.md'
+DOCUMENTATION_URL = re.compile(
+    rb'(?:postgres://someuser:somepassword@somehost:381/somedatabase|'
+    rb'postgres://<user>:<password>@<host>:<port>/<database>\?<query>)(?=$|[\s`\' "])')
 
 
-def check(data, label, assignments=False):
-    if HIGH_SIGNAL.search(data) or (assignments and ASSIGNMENT.search(data)):
+def check(data, label, assignments=False, path=None):
+    for match in HIGH_SIGNAL.finditer(data):
+        if path == DOCUMENTATION_PATH and DOCUMENTATION_URL.match(data, match.start()):
+            continue
+        raise ValueError('Potential embedded credential in ' + label + ' (value suppressed)')
+    if assignments and ASSIGNMENT.search(data):
         raise ValueError('Potential embedded credential in ' + label + ' (value suppressed)')
 
 
@@ -103,7 +113,7 @@ def audit_archive(path):
                                 if not chunk:
                                     break
                                 check(tail + chunk, 'image layer ' + name,
-                                      assignments=app and '/node_modules/' not in name)
+                                      assignments=app and '/node_modules/' not in name, path=name)
                                 tail = chunk[-4096:]
 
 
